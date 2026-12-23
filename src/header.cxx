@@ -1,95 +1,118 @@
 #include "header.h"
-#include <string>
-#include <unistd.h>
+#include <cstdlib>
 #include <iostream>
+#include <locale>
 #include <sstream>
+#include <string>
 #include <vector>
 using namespace std;
 
-int narg(0);
 string inFile;
 string outFile;
-string ndim("XYZ "); // l'espace est important !!
+string ndim("XYZ");
 string action;
-string* argExtra  = NULL;
+vector<string> argExtra;
 
+void erreur(const string& message)
+{
+	cerr << "[ ! ] Erreur: " << message << endl;
+	cerr << "[ i ] faites -h pour voir l'aide" << endl;
+	exit(1);
+}
+
+// getopt prendrait les nombres négatifs (-a translation -5 0 0) pour des options
 void optreader(int argc, char *argv[])
 {
-	int option(0);
+	bool options(true);
 
-	while ((option = getopt(argc, argv, ":i:o:d:a:hv")) != -1)
+	for ( int i(1) ; i < argc ; i++ )
 	{
-		switch (option)
+		string const arg(argv[i]);
+
+		if ( !options || arg.size() < 2 || arg[0] != '-' || string("0123456789.").find(arg[1]) != string::npos )
 		{
-			case 'i': inFile = optarg; break;
-			case 'o': outFile = optarg; break;
-			case 'd': ndim = optarg; ndim += ' '; break;
-			case 'a': action = optarg; break;
-			case 'h': help(); break;
-			case 'v': cout << "version : 0.4" << endl; break;
+			argExtra.push_back(arg);
+			continue;
+		}
+		if ( arg == "--" )
+		{
+			options = false;
+			continue;
+		}
+
+		char const option(arg[1]);
+		if ( option == 'h' )
+		{
+			help();
+			exit(0);
+		}
+		if ( option == 'v' )
+		{
+			cout << "version : 0.4" << endl;
+			exit(0);
+		}
+		if ( string("ioda").find(option) == string::npos )
+		{
+			erreur("option inconnue " + arg);
+		}
+
+		string valeur(arg.substr(2)); // -ifichier ou -i fichier
+		if ( valeur.empty() )
+		{
+			if ( ++i >= argc )
+			{
+				erreur("il manque la valeur de " + arg);
+			}
+			valeur = argv[i];
+		}
+		switch ( option )
+		{
+			case 'i': inFile = valeur; break;
+			case 'o': outFile = valeur; break;
+			case 'd': ndim = valeur; break;
+			case 'a': action = valeur; break;
 		}
 	}
-	argExtra = new string[argc - optind];
-	narg = argc - optind;
 
-	for ( int i(0) ; optind + i < argc ; i++)
+	for ( size_t i(0) ; i < ndim.size() ; i++ )
 	{
-		argExtra[i] = argv[optind+i];
+		// les autres lettres ont déjà un sens dans le gcode
+		if ( string("ABCDEHUVWXYZ").find(ndim[i]) == string::npos )
+		{
+			erreur(string("-d: '") + ndim[i] + "' n'est pas un axe");
+		}
+		if ( ndim.find(ndim[i], i + 1) != string::npos )
+		{
+			erreur(string("-d: l'axe ") + ndim[i] + " est donné deux fois");
+		}
 	}
 }
 
-double stringtodouble(string& stNumber)
+double stringtodouble(const string& stNumber)
 {
 	double dblNumber(0);
-	stringstream changetype(stNumber);
-	changetype >> dblNumber;
+	char reste;
+	istringstream changetype(stNumber);
+	changetype.imbue(locale::classic());
+	if ( !(changetype >> dblNumber) || changetype >> reste )
+	{
+		erreur("'" + stNumber + "' n'est pas un nombre");
+	}
 	return dblNumber;
 }
 
-string tostring(int value)
+// le séparateur final est facultatif: "1,2," et "1,2" donnent le même résultat
+vector<string> cutsep(const string& wstring, char const sep)
 {
-	string String = static_cast<ostringstream*>( &(ostringstream() << value) )->str();
-	return String;
-}
+	vector<string> table;
+	string temp;
+	istringstream flux(wstring);
 
-string tostring(double value)
-{
-	string String = static_cast<ostringstream*>( &(ostringstream() << value) )->str();
-	return String;
-}
-
-vector<string>* cutsep(string wstring, char const sep)
-{
-	string temp("");
-	vector<string>* table = new vector<string>(0, "");
-	
-	while ( wstring.size() != 0 )
+	while ( getline(flux, temp, sep) )
 	{
-		if ( wstring[0] == sep )
-		{
-			table->push_back(temp);
-			temp = "" ;
-		}
-		else
-		{
-			temp += wstring[0];
-		}
-		wstring.erase(0, 1);
+		table.push_back(temp);
 	}
 	return table;
-}
-
-unsigned int waxis(const char& charAxis, const string& letters)
-{
-	unsigned int n(letters.size() - 1); 
-	for ( int i(0) ; i < n ; i++ )
-	{
-		if ( letters[i] == charAxis )
-		{
-			n = i;
-		}
-	}
-	return n;
 }
 
 void help()
@@ -114,7 +137,7 @@ void help()
 	cout << "		-d change le comportement de l'action" << endl;
 	cout << endl;
 	cout << "		[ changebase ] : effectue un changement de base" << endl;
-	cout << "		ex: -a changebase XCx,Cy,Cz, YCx2,Cy2,Cz2(,)<-- ne pas l'oublier ..." << endl;
+	cout << "		ex: -a changebase XCx,Cy,Cz YCx2,Cy2,Cz2 ZCx3,Cy3,Cz3" << endl;
 	cout << "		X et Y sont les vecteurs directeurs de la base" << endl;
 	cout << "		X Y sont dans le -d on peut les renommés en A B" << endl;
 	cout << endl;
@@ -128,12 +151,15 @@ void help()
 	cout << "		[ clearance ] : compense les jeux mécanique" << endl;
 	cout << "		-d XYZA -a clearance X Y Z A" << endl;
 	cout << "		-d YZ -a clearance Y Z" << endl;
+	cout << "		donner la moitié du jeu: l'écart entre l'aller et le retour vaut 2 fois la valeur" << endl;
+	cout << endl;
+	cout << "		[ min ] / [ max ] : affiche les coordonnées minimum / maximum" << endl;
 	cout << endl;
 	cout << "		[ view ] : visualiser un fichier .gcode" << endl;
 	cout << endl;
 	cout << "Exemples:" << endl;
 	cout << "gcode -i <path1> -o <path2> -a mcode" << endl;
 	cout << "gcode -i <path1> -o <path2> -d XYZA -a mcode" << endl;
-	cout << "gcode -i <path1> -o <path2> -a changebase X~,~,~, Y~,~,~, Z~,~,~," << endl;
-	cout << "gcode -i <path1> -o <path2> -d XY -a changebase X~,~, Y~,~," << endl;
+	cout << "gcode -i <path1> -o <path2> -a changebase X~,~,~ Y~,~,~ Z~,~,~" << endl;
+	cout << "gcode -i <path1> -o <path2> -d XY -a changebase X~,~ Y~,~" << endl;
 }

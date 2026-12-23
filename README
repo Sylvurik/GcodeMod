@@ -5,18 +5,23 @@ Linux(Debian):
 	les dépendance sont: libeigen, irrlicht3D
 	installation des dépendances:
 
-	sudo apt-get install libeigen3-dev libirrlicht-dev # sur debian 
+	sudo apt-get install g++ cmake libeigen3-dev libirrlicht-dev # sur debian
 
-	./configure
-	make
-	sudo make install
+	cmake -S . -B build
+	cmake --build build
+	sudo cmake --install build
+
+  Sans la visualisation (pas besoin d'irrlicht): cmake -S . -B build -DAVEC_VUE=OFF
+  Lancer les tests (python3): cd build && ctest --output-on-failure
+
+  L'ancienne méthode (./configure) ne fonctionne plus avec les versions actuelles de libtool.
 
 -----------------------------
 
 --------- UNINSTALL ---------
 Linux(Debian):
 
-	sudo make uninstall
+	sudo rm /usr/local/bin/gcode
 -----------------------------
 
 -------------- USE --------------

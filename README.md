@@ -15,11 +15,16 @@ quand ils en sont pas utilisés.
 	les dépendances sont: libeigen, irrlicht3D
 	installation des dépendances:
 
-	sudo apt-get install libeigen3-dev libirrlicht-dev # sur debian 
+	sudo apt-get install g++ cmake libeigen3-dev libirrlicht-dev # sur debian
 
-	./configure
-	make
-	sudo make install
+	cmake -S . -B build
+	cmake --build build
+	sudo cmake --install build
+
+  Sans la visualisation (pas besoin d'irrlicht): cmake -S . -B build -DAVEC_VUE=OFF
+  Lancer les tests (python3): cd build && ctest --output-on-failure
+
+  L'ancienne méthode (./configure) ne fonctionne plus avec les versions actuelles de libtool.
 
 -----------------------------
 
@@ -27,7 +32,7 @@ quand ils en sont pas utilisés.
 
   Linux(Debian):
 
-	sudo make uninstall
+	sudo rm /usr/local/bin/gcode
 -----------------------------
 
 -------------- USE --------------
@@ -40,5 +45,11 @@ quand ils en sont pas utilisés.
 
 Exemple:
 gcode -i cube.gcode -a view
+
+Corriger une imprimante dont l'axe Y penche de 2 % vers X:
+gcode -i cube.gcode -o cube_corrige.gcode -a changebase X1,0,0 Y0.02,1,0 Z0,0,1
+
+Les arcs (G2/G3) sont découpés en segments quand la correction les déforme (écart max 0.01 mm).
+Les lignes que le programme ne sait pas transformer sont laissées telles quelles, avec un avertissement.
 
 ![Screenshot](Screenshot_gcode_view.png)

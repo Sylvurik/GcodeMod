@@ -26,6 +26,18 @@ v0.4:
 - nouvelle action: <-a view>: permet de visualiser des fichiers .gcode
 
 
+en développement:
+- compilation avec cmake, tests automatiques
+- le gcode est lu mot par mot en suivant l'état de la machine (G90/G91, G92, G28, G20/G21, M82/M83)
+- changebase corrige aussi les axes absents de la ligne et découpe les arcs G2/G3
+- translation et clearance fonctionnent de nouveau, les valeurs négatives sont acceptées
+- clearance ne fait plus osciller un axe immobile
+- mcode écrit de nouveau le gcode d'origine
+- inchtomm/mmtoinch convertissent aussi E, F, I, J, K, R et G20/G21
+- le fichier de sortie est remplacé au lieu d'être complété
+- plus de boucle infinie quand une ligne finit par une coordonnée
+
+
 --- dans les versions futur ---
 - pouvoir effectuer des transformations sur une partie du gcode
 - améliorer l'outil pour visualiser les .gcode

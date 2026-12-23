@@ -22,41 +22,51 @@
 
 #include <vector>
 #include <eigen3/Eigen/Dense>
-#include <fstream>
+#include <istream>
+#include <ostream>
 #include <string>
 
 class Gcodeobjet
 {
 public:
-	 Gcodeobjet();
-	 Gcodeobjet(std::ifstream& file, std::string letters);
-	 void load(std::ifstream& file, std::string letters);// charge un fichier gcode
-	 void save(std::ofstream& file);
-	 void base(Eigen::MatrixXd& matrix);
-	 void move(double const value);
-	 void move(int const value);
-	 void move(Eigen::VectorXd& vector);
-	 void clearance(double value[]);
+	 Gcodeobjet(std::istream& file, std::string letters);
+	 void load(std::istream& file, std::string letters);// charge un fichier gcode
+	 void save(std::ostream& file) const;
+	 void base(const Eigen::MatrixXd& matrix);
+	 void move(const Eigen::VectorXd& vector);
+	 void clearance(const Eigen::VectorXd& value);
 	 void toinch();
 	 void tomm();
+	 bool used(int axe) const;// faux si le fichier ne donne aucune position pour cet axe
 	 double max(int axe) const;
 	 double min(int axe) const;
 	 // accesseurs //
 	 unsigned int haxis() const;
 	 unsigned int hline() const;
+	 std::string getLine(unsigned int line) const;
+	 bool isCommand(unsigned int line) const;// faux pour les lignes vides et les commentaires
+	 const std::vector<bool>& moved(unsigned int line) const;// les axes qui bougent pendant la ligne
 	 std::vector<Eigen::VectorXd>* getTable();
 	 std::string getLetters() const;
 
-protected:
-
 private:
-	 std::vector<Eigen::VectorXd> position;// tableau avec toutes les coordonnées
-	 unsigned int naxis;
-	 unsigned int nline;
-	 std::ifstream *path;
-	 std::string axis;
+	 struct Correction;
+	 class Parcours;
 
+	 void apply(const Correction& correction);
+	 void convert(bool versPouce);
+	 void analyse();
+
+	 std::vector<std::string> lines;
+	 std::vector<Eigen::VectorXd> position;// tableau avec toutes les coordonnées
+	 std::vector<std::vector<bool> > movedAxis;
+	 std::vector<bool> command;
+	 std::vector<bool> usedAxis;
+	 Eigen::VectorXd minValue;
+	 Eigen::VectorXd maxValue;
+	 unsigned int naxis;
+	 std::string axis;
+	 std::string eol;
 };
 
 #endif // _GCODEOBJET_H_
-

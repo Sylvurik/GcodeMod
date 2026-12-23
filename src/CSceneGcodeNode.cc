@@ -81,7 +81,7 @@ void CSceneGcodeNode::getGcode(Gcodeobjet* model)
 
 		table = model->getTable ();
 
-		while (i+1 < model->hline ())
+		while (i+1 < static_cast<int>(table->size()))
 		{
 			if (table->at(i) != table->at(i+1))
 			{

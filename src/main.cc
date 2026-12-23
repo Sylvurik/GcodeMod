@@ -17,152 +17,199 @@
  * with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <sys/stat.h>
 #include <iostream>
 #include <fstream>
 #include <string>
 #include <vector>
 #include <eigen3/Eigen/Dense>
 #include "mcode.h"
-#include "filereader.h"
 #include "header.h"
 #include "gcodeobjet.h"
+#ifndef SANS_VUE
 #include "irrlicht_function.h"
+#endif
 
 using namespace std;
 using namespace Eigen;
 
+// lit un nombre par axe
+static VectorXd lirevecteur()
+{
+	if ( argExtra.size() != ndim.size() )
+	{
+		erreur("-a " + action + " demande une valeur par axe (" + ndim + ")");
+	}
+	VectorXd vecteur(ndim.size());
+	for ( size_t i(0) ; i < ndim.size() ; i++ )
+	{
+		vecteur(i) = stringtodouble(argExtra[i]);
+	}
+	return vecteur;
+}
+
+// lit les vecteurs de la base: X1,0,0 Y0,1,0 Z0,0,1
+static MatrixXd lirebase()
+{
+	size_t const n(ndim.size());
+	MatrixXd matrice(MatrixXd::Zero(n, n));
+	vector<bool> donne(n, false);
+
+	if ( argExtra.size() != n )
+	{
+		erreur("-a changebase demande un vecteur par axe (" + ndim + ")");
+	}
+	for ( size_t i(0) ; i < n ; i++ )
+	{
+		size_t const axe(argExtra[i].empty() ? string::npos : ndim.find(argExtra[i][0]));
+		if ( axe == string::npos || donne[axe] )
+		{
+			erreur("'" + argExtra[i] + "' doit commencer par un axe de " + ndim + ", donné une seule fois");
+		}
+		vector<string> const valeurs(cutsep(argExtra[i].substr(1), ','));
+		if ( valeurs.size() != n )
+		{
+			erreur("'" + argExtra[i] + "' doit contenir une coordonnée par axe (" + ndim + ")");
+		}
+		donne[axe] = true;
+		for ( size_t j(0) ; j < n ; j++ )
+		{
+			matrice(j, axe) = stringtodouble(valeurs[j]);
+		}
+	}
+	if ( !FullPivLU<MatrixXd>(matrice).isInvertible() )
+	{
+		erreur("les vecteurs de la base ne sont pas indépendants");
+	}
+	return matrice;
+}
+
+static bool memefichier(const string& a, const string& b)
+{
+	struct stat sa, sb;
+	return stat(a.c_str(), &sa) == 0 && stat(b.c_str(), &sb) == 0 &&
+	       sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+}
+
 int main(int argc, char* argv[])
 {
-	string line;
-
 	optreader(argc, argv);
 
-	ifstream inDoc(inFile.c_str());
-	ofstream outDoc(outFile.c_str(), ios::app);
-
-	if (inDoc) // test le document
+	bool const lecture(action == "min" || action == "max" || action == "view");
+	bool const ecriture(action == "mcode" || action == "changebase" || action == "translation" ||
+	                    action == "inchtomm" || action == "mmtoinch" || action == "clearance");
+	if ( !lecture && !ecriture )
 	{
-		cout << "[ . ] Chargement du .gcode" << endl;
-		Gcodeobjet model(inDoc, ndim);
+		erreur(action.empty() ? "pas d'action (-a)" : "action inconnue " + action);
+	}
+	if ( ecriture && outFile.empty() )
+	{
+		erreur("pas de fichier de sortie (-o)");
+	}
 
-		if (action == "mcode") // action: mcode
-		{
-			cout << "[ a ] modification du GCODE" << endl;
-			for ( int i(0); i<model.hline(); i++)
-			{
-				getline(inDoc, line);// récupère la ligne
-				outDoc << mcode(gcodereader (line, model.getLetters()), model.getLetters());
-				outDoc << line << endl;
-			}
-		}
-		else if (action == "changebase")// action: changebase
-		{
-			int n(0), j(0);
-			unsigned int const mdim(model.haxis());
-			Eigen::MatrixXd matrixT(mdim, mdim);
-			vector<string>* vecD = NULL;
+	// vérifie les arguments avant de toucher aux fichiers
+	VectorXd vecteur;
+	MatrixXd matrice;
+	if ( action == "changebase" )
+	{
+		matrice = lirebase();
+	}
+	else if ( action == "translation" || action == "clearance" )
+	{
+		vecteur = lirevecteur();
+	}
+	else if ( !argExtra.empty() )
+	{
+		erreur("argument en trop: " + argExtra[0]);
+	}
 
-			cout << "[ . ] création de la matrice" << endl;
-			for ( int i(0) ; i < mdim ; i++ )// rempli la matrice matrixT
-			{
-				j = waxis(argExtra[i][0], model.getLetters());// quel chiffre pour quel lettre ??
-				vecD = cutsep(argExtra[i].erase(0, 1), ',');// fonction qui renvoie un pointer de tableau
-				for ( n = 0 ; n < mdim ;  n++ )
-				{
-					matrixT(n, j) = stringtodouble(vecD->at(n));
-				}
-			}// fin du remplissage matrixT
+	ifstream inDoc(inFile.c_str());
+	if ( !inDoc )
+	{
+		erreur("impossible de lire le fichier d'entrée '" + inFile + "'");
+	}
+	if ( ecriture && memefichier(inFile, outFile) )
+	{
+		erreur("le fichier de sortie est le fichier d'entrée");
+	}
 
-			cout << "[ a ] changement de base" << endl;
-			model.base (matrixT);
-			cout << "[ s ] création du nouveau .gcode" << endl;
-			model.save (outDoc);
-		}
-		else if (action == "translation")// action: translation
-		{
-			Eigen::VectorXd vector(model.haxis ());
-			
-			if ( sizeof(*argExtra) != model.haxis ())
-			{
-				cout << "[ ! ] Erreur" << endl;
-				cout << "[ . ] Pas assez d'arguments" << endl;
-				return 1;
-			}
-			for ( int i(0) ; i < model.haxis () ; i++ )
-			{
-				vector(i) = stringtodouble (argExtra[i]);
-			}
-			cout << "[ a ] translation" << endl;
-			model.move (vector);
-			cout << "[ s ] création du nouveau .gcode" << endl;
-			model.save (outDoc);
-		}
-		else if (action == "inchtomm")// action: intomm
-		{
-			cout << "[ a ] convert inch to milimeter" << endl;
-			model.tomm ();
-			cout << "[ s ] création du nouveau .gcode" << endl;
-			model.save (outDoc);
-		}
-		else if (action == "mmtoinch")// action: mmtoin
-		{
-			cout << "[ a ] convert milimeter to inch" << endl;
-			model.toinch ();
-			cout << "[ s ] création du nouveau .gcode" << endl;
-			model.save (outDoc);
-		}
-		else if (action == "clearance")// action: clearance
-		{
-			double value[model.haxis()];
-			VectorXd vector(model.haxis());
-			
-			if ( sizeof(*argExtra) != model.haxis ())
-			{
-				cout << "[ ! ] Erreur" << endl;
-				cout << "[ . ] Pas assez arguments" << endl;
-				return 1;
-			}
-			for ( int i (0) ; i<model.haxis() ; i++ )
-			{
-				value[i] = stringtodouble (argExtra[i]);
-				vector(i) = value[i];
-			}
-			cout << "[ a ] compensation du jeu mécanique" << endl;
-			model.clearance (value);
-			cout << "[ . ] translation" << endl;
-			model.move (vector);
-			cout << "[ s ] création du nouveau .gcode" << endl;
-			model.save (outDoc);
-		}
-		else if (action == "max")
-		{
-			cout << "[ a ] maximum" << endl;
-			for ( int i(0) ; i < model.haxis() ; i++ )
-			{
-				cout << "[ " << model.getLetters()[i] << " ] " << model.max (i) << endl;
-			}
-		}
-		else if (action == "min")
-		{
-			cout << "[ a ] minimum" << endl;
-			for ( int i(0) ; i < model.haxis () ; i++ )
-			{
-				cout << "[ " << model.getLetters()[i] << " ] " << model.min (i) << endl;
-			}
-		}
-		else if (action == "view")
-		{
-			render(&model);
-		}
+	cout << "[ . ] Chargement du .gcode" << endl;
+	Gcodeobjet model(inDoc, ndim);
 
-	}	
+	if ( action == "min" || action == "max" )
+	{
+		cout << "[ a ] " << (action == "min" ? "minimum" : "maximum") << endl;
+		for ( unsigned int i(0) ; i < model.haxis() ; i++ )
+		{
+			cout << "[ " << ndim[i] << " ] ";
+			if ( model.used(i) )
+			{
+				cout << (action == "min" ? model.min(i) : model.max(i)) << endl;
+			}
+			else
+			{
+				cout << "aucune position" << endl;
+			}
+		}
+		return 0;
+	}
+	if ( action == "view" )
+	{
+#ifdef SANS_VUE
+		erreur("programme compilé sans la visualisation");
+#else
+		return render(&model);
+#endif
+	}
+
+	if ( action == "changebase" )
+	{
+		cout << "[ a ] changement de base" << endl;
+		model.base(matrice);
+	}
+	else if ( action == "translation" )
+	{
+		cout << "[ a ] translation" << endl;
+		model.move(vecteur);
+	}
+	else if ( action == "clearance" )
+	{
+		cout << "[ a ] compensation du jeu mécanique" << endl;
+		model.clearance(vecteur);
+	}
+	else if ( action == "inchtomm" )
+	{
+		cout << "[ a ] conversion des pouces en millimètres" << endl;
+		model.tomm();
+	}
+	else if ( action == "mmtoinch" )
+	{
+		cout << "[ a ] conversion des millimètres en pouces" << endl;
+		model.toinch();
+	}
+
+	cout << "[ s ] création du nouveau .gcode" << endl;
+	ofstream outDoc(outFile.c_str(), ios::trunc | ios::binary);
+	if ( action == "mcode" )
+	{
+		vector<bool> actif(model.haxis(), false);
+		for ( unsigned int i(0) ; i < model.hline() ; i++ )
+		{
+			if ( model.isCommand(i) )
+			{
+				outDoc << mcode(model.moved(i), actif);
+			}
+			outDoc << model.getLine(i);
+		}
+	}
 	else
 	{
-		cout << endl << "[ ! ] Pas de fichier d'entrée, FIN" << endl;
-		cout << "[ i ] faite -h pour voir l'aide" << endl;
+		model.save(outDoc);
+	}
+	outDoc.close();
+	if ( !outDoc )
+	{
+		erreur("impossible d'écrire le fichier de sortie '" + outFile + "'");
 	}
 	return 0;
 }
-
-
-

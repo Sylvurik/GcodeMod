@@ -1,10 +1,11 @@
 #ifndef MCODE_H_INCLUDED
 #define MCODE_H_INCLUDED
 
-
 #include <string>
-#include <eigen3/Eigen/Dense>
+#include <vector>
 
-std::string mcode(Eigen::VectorXd axis, const std::string letters);
+// commandes à écrire avant une ligne qui fait bouger les axes <bouge>;
+// <actif> est l'état des moteurs, mis à jour
+std::string mcode(const std::vector<bool>& bouge, std::vector<bool>& actif);
 
 #endif // MCODE_H_INCLUDED
