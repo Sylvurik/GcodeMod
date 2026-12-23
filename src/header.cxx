@@ -130,7 +130,7 @@ void help()
 	cout << "		la place de chaques lettres à une importance" << endl;
 	cout << "		chaques lettres doit être les coordonnées dans le .gcode" << endl;
 	cout << endl;
-	cout << "[ -a ] [ ACTION ]={ mcode | changebase | inchtomm | mmtoinch | ... }" << endl;
+	cout << "[ -a ] [ ACTION ]={ mcode | changebase | skew | inchtomm | mmtoinch | ... }" << endl;
 	cout << endl;
 	cout << "		[ mcode ] : pas de paramètre particulier" << endl;
 	cout << "		ajoute des M64 et M65 pour activer/désactiver les moteurs (LinuxCNC)" << endl;
@@ -140,6 +140,12 @@ void help()
 	cout << "		ex: -a changebase XCx,Cy,Cz YCx2,Cy2,Cz2 ZCx3,Cy3,Cz3" << endl;
 	cout << "		X et Y sont les vecteurs directeurs de la base" << endl;
 	cout << "		X Y sont dans le -d on peut les renommés en A B" << endl;
+	cout << endl;
+	cout << "		[ skew ] : corrige des axes qui ne sont pas perpendiculaires, d'après des mesures" << endl;
+	cout << "		ex: -a skew XY89.5        angle en degrés entre X et Y" << endl;
+	cout << "		ex: -a skew XY141.8,141   diagonales d'un carré imprimé sans correction" << endl;
+	cout << "		la première diagonale part du coin X min, Y min" << endl;
+	cout << "		plans possibles: XY XZ YZ, un plan absent est supposé perpendiculaire" << endl;
 	cout << endl;
 	cout << "		[ inchtomm ] : convertis les inchs en milimètres" << endl;
 	cout << endl;

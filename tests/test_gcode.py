@@ -147,6 +147,56 @@ class ChangeBase(unittest.TestCase):
             self.assertIn("Erreur", lance("G1 X0\n", "-a", "changebase", *args, code=1))
 
 
+class Skew(unittest.TestCase):
+    CARRE = "G1 X0 Y0 Z0\nG1 X100\nG1 Y100\nG1 X0\nG1 Y0\nG1 Z100\n"
+
+    @staticmethod
+    def imprime(texte, xy, xz=90, yz=90):
+        """Pièce réelle sur une machine dont les axes ont ces angles."""
+        cxy, cxz, cyz = (math.cos(math.radians(a)) for a in (xy, xz, yz))
+        sxy = math.sin(math.radians(xy))
+        zy = (cyz - cxy * cxz) / sxy
+        zz = math.sqrt(1 - cxz ** 2 - zy ** 2)
+        return [(p["X"] + cxy * p["Y"] + cxz * p["Z"], sxy * p["Y"] + zy * p["Z"], zz * p["Z"])
+                for _, _, p in simule(texte)]
+
+    def verifie(self, args, *angles):
+        voulu = [(p["X"], p["Y"], p["Z"]) for _, _, p in simule(self.CARRE)]
+        for a, b in zip(voulu, self.imprime(lance(self.CARRE, "-a", "skew", *args), *angles)):
+            for i in range(3):
+                self.assertAlmostEqual(a[i], b[i], places=3)
+
+    def test_diagonales_mesurees(self):
+        for angle in (88, 91.5):
+            c = self.imprime(self.CARRE, angle)  # mesure la pièce imprimée sans correction
+            self.verifie(["XY%.6f,%.6f" % (math.dist(c[0], c[2]), math.dist(c[1], c[3]))], angle)
+
+    def test_angles(self):
+        self.verifie(["XY89"], 89)
+        self.verifie(["YZ91", "XY88.5", "ZX89.2"], 88.5, 89.2, 91)
+
+    def test_ordre_des_axes(self):
+        self.assertEqual(simule(lance(self.CARRE, "-a", "skew", "XY88")),
+                         simule(lance(self.CARRE, "-d", "EYX", "-a", "skew", "XY88")))
+
+    def test_changebase_equivalent(self):
+        with tempfile.TemporaryDirectory() as d:
+            e = os.path.join(d, "e")
+            with open(e, "w") as f:
+                f.write(self.CARRE)
+            r = subprocess.run([GCODE, "-i", e, "-o", e + "s", "-a", "skew", "XY88", "XZ91"],
+                               capture_output=True, text=True, check=True).stdout
+        args = re.search(r"-a changebase (.*)", r).group(1).split()
+        self.assertEqual(lance(self.CARRE, "-a", "changebase", *args),
+                         lance(self.CARRE, "-a", "skew", "XY88", "XZ91"))
+
+    def test_mesures_fausses(self):
+        for args in ([], ["X89"], ["XX89"], ["XYa"], ["XY1,2,3"], ["XY0,1"], ["XY-1,1"], ["XY30"],
+                     ["XY100,10"], ["XY89", "YX88"], ["XE89"]):
+            self.assertIn("Erreur", lance("G1 X0\n", "-a", "skew", *args, code=1))
+        self.assertIn("absent", lance("", "-d", "XY", "-a", "skew", "XZ89", code=1))
+
+
 class Translation(unittest.TestCase):
     def test_simple_et_negative(self):
         self.assertEqual(lance("G28 X0\nG1 X10 Y20\nG1 Z5 F300", "-a", "translation", "-5", "1", "0.5"),

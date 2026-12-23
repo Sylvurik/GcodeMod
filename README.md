@@ -46,7 +46,21 @@ quand ils en sont pas utilisés.
 Exemple:
 gcode -i cube.gcode -a view
 
-Corriger une imprimante dont l'axe Y penche de 2 % vers X:
+### Corriger une imprimante qui n'est pas d'équerre
+
+1. Imprimer un grand carré (100 mm par exemple) **sans correction**.
+2. Mesurer ses deux diagonales. La première va du coin (X min, Y min) au coin (X max, Y max).
+3. Donner les deux mesures au programme:
+
+```
+gcode -i cube.gcode -o cube_corrige.gcode -a skew XY141.8,141
+```
+
+On peut aussi donner directement l'angle entre les axes (`XY89.5`), et ajouter les plans `XZ` et `YZ`:
+`-a skew XY89.5 XZ90.2`. L'axe X sert de référence, et chaque axe est supposé juste en longueur.
+Le programme affiche la commande `changebase` équivalente.
+
+Avec `changebase`, on donne soi-même les vecteurs. Pour un axe Y qui penche de 2 % vers X:
 gcode -i cube.gcode -o cube_corrige.gcode -a changebase X1,0,0 Y0.02,1,0 Z0,0,1
 
 Les arcs (G2/G3) sont découpés en segments quand la correction les déforme (écart max 0.01 mm).

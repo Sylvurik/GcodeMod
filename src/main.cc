@@ -18,6 +18,7 @@
  */
 
 #include <sys/stat.h>
+#include <cmath>
 #include <iostream>
 #include <fstream>
 #include <string>
@@ -25,6 +26,7 @@
 #include <eigen3/Eigen/Dense>
 #include "mcode.h"
 #include "header.h"
+#include "filereader.h"
 #include "gcodeobjet.h"
 #ifndef SANS_VUE
 #include "irrlicht_function.h"
@@ -84,6 +86,100 @@ static MatrixXd lirebase()
 	return matrice;
 }
 
+// Calcule la base à partir de mesures: XY89.5 (angle en degrés entre les axes)
+// ou XY141.8,141 (diagonales d'un carré imprimé, la première part du coin X min Y min)
+static MatrixXd mesurebase()
+{
+	static const string axes("XYZ");
+	static double const RADIAN(3.14159265358979323846 / 180);
+	Matrix3d cosinus(Matrix3d::Identity()); // cosinus de l'angle entre chaque paire d'axes
+
+	if ( argExtra.empty() )
+	{
+		erreur("-a skew demande au moins une mesure, ex: XY89.5 ou XY141.8,141");
+	}
+	for ( size_t n(0) ; n < argExtra.size() ; n++ )
+	{
+		string const& arg(argExtra[n]);
+		size_t const a(arg.size() < 3 ? string::npos : axes.find(arg[0]));
+		size_t const b(arg.size() < 3 ? string::npos : axes.find(arg[1]));
+		if ( a == string::npos || b == string::npos || a == b )
+		{
+			erreur("'" + arg + "' doit commencer par un plan: XY, XZ ou YZ");
+		}
+		if ( ndim.find(axes[a]) == string::npos || ndim.find(axes[b]) == string::npos )
+		{
+			erreur("'" + arg + "': axe absent de -d " + ndim);
+		}
+		if ( cosinus(a, b) != 0 )
+		{
+			erreur("'" + arg + "': plan donné deux fois");
+		}
+
+		vector<string> const valeurs(cutsep(arg.substr(2), ','));
+		double c(0);
+		if ( valeurs.size() == 1 )
+		{
+			c = cos(stringtodouble(valeurs[0]) * RADIAN);
+		}
+		else if ( valeurs.size() == 2 )
+		{
+			double const d1(stringtodouble(valeurs[0])), d2(stringtodouble(valeurs[1]));
+			if ( d1 <= 0 || d2 <= 0 )
+			{
+				erreur("'" + arg + "': les diagonales doivent être positives");
+			}
+			// côtés égaux: d1² = 2c²(1 + cos), d2² = 2c²(1 - cos)
+			c = (d1 * d1 - d2 * d2) / (d1 * d1 + d2 * d2);
+		}
+		else
+		{
+			erreur("'" + arg + "' doit contenir un angle ou deux diagonales");
+		}
+		double const angle(acos(c) / RADIAN);
+		if ( !(angle > 60 && angle < 120) )
+		{
+			erreur("'" + arg + "': l'angle entre les axes doit être entre 60 et 120 degrés");
+		}
+		cout << "[ i ] angle " << axes[a] << axes[b] << " : " << angle << " degrés" << endl;
+		cosinus(a, b) = cosinus(b, a) = c;
+	}
+
+	// Vecteurs de longueur 1 ayant ces angles: X sert de référence et Y reste dans le plan XY
+	LLT<Matrix3d> const llt(cosinus);
+	if ( llt.info() != Success )
+	{
+		erreur("ces angles sont impossibles ensemble");
+	}
+	Matrix3d const vecteurs(llt.matrixU());
+
+	size_t const n(ndim.size());
+	MatrixXd matrice(MatrixXd::Identity(n, n));
+	for ( size_t i(0) ; i < n ; i++ )
+	{
+		for ( size_t j(0) ; j < n ; j++ )
+		{
+			size_t const a(axes.find(ndim[i])), b(axes.find(ndim[j]));
+			if ( a != string::npos && b != string::npos )
+			{
+				matrice(i, j) = vecteurs(a, b);
+			}
+		}
+	}
+
+	cout << "[ i ] équivalent à: -d " << ndim << " -a changebase";
+	for ( size_t j(0) ; j < n ; j++ )
+	{
+		cout << ' ' << ndim[j];
+		for ( size_t i(0) ; i < n ; i++ )
+		{
+			cout << (i ? "," : "") << ecrirenombre(matrice(i, j), 8);
+		}
+	}
+	cout << endl;
+	return matrice;
+}
+
 static bool memefichier(const string& a, const string& b)
 {
 	struct stat sa, sb;
@@ -96,7 +192,7 @@ int main(int argc, char* argv[])
 	optreader(argc, argv);
 
 	bool const lecture(action == "min" || action == "max" || action == "view");
-	bool const ecriture(action == "mcode" || action == "changebase" || action == "translation" ||
+	bool const ecriture(action == "mcode" || action == "skew" || action == "changebase" || action == "translation" ||
 	                    action == "inchtomm" || action == "mmtoinch" || action == "clearance");
 	if ( !lecture && !ecriture )
 	{
@@ -113,6 +209,10 @@ int main(int argc, char* argv[])
 	if ( action == "changebase" )
 	{
 		matrice = lirebase();
+	}
+	else if ( action == "skew" )
+	{
+		matrice = mesurebase();
 	}
 	else if ( action == "translation" || action == "clearance" )
 	{
@@ -162,7 +262,7 @@ int main(int argc, char* argv[])
 #endif
 	}
 
-	if ( action == "changebase" )
+	if ( action == "changebase" || action == "skew" )
 	{
 		cout << "[ a ] changement de base" << endl;
 		model.base(matrice);
