@@ -24,8 +24,6 @@ quand ils en sont pas utilisés.
   Sans la visualisation (pas besoin d'irrlicht): cmake -S . -B build -DAVEC_VUE=OFF
   Lancer les tests (python3): cd build && ctest --output-on-failure
 
-  L'ancienne méthode (./configure) ne fonctionne plus avec les versions actuelles de libtool.
-
 -----------------------------
 
 --------- UNINSTALL ---------

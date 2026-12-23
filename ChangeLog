@@ -27,7 +27,7 @@ v0.4:
 
 
 en développement:
-- compilation avec cmake, tests automatiques
+- compilation avec cmake (remplace autotools), tests automatiques
 - le gcode est lu mot par mot en suivant l'état de la machine (G90/G91, G92, G28, G20/G21, M82/M83)
 - changebase corrige aussi les axes absents de la ligne et découpe les arcs G2/G3
 - nouvelle action <-a skew>: corrige des axes non perpendiculaires d'après un angle ou les diagonales d'un carré
