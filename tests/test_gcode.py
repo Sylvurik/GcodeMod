@@ -248,6 +248,60 @@ class Moteurs(unittest.TestCase):
                          "M64 P2\nG28 Z\nM64 P0\nM64 P1\nM65 P2\nG1 X0 Y0\nG2 I5\n")
 
 
+class Analyse(unittest.TestCase):
+    def analyse(self, texte, *args):
+        return lance(texte, "-a", "analyse", *args, sortie=False)
+
+    def secondes(self, texte, *args):
+        r = re.search(r"temps estimé : (?:(\d+) h )?(?:(\d+) min )?(\d+) s", self.analyse(texte, *args))
+        h, m, s = (int(v or 0) for v in r.groups())
+        return h * 3600 + m * 60 + s
+
+    def test_temps(self):
+        # 10 m à 100 mm/s: 100 s + 0,1 s; avec 10 mm/s²: 10 s pour accélérer, autant pour freiner
+        self.assertEqual(self.secondes("G1 X0 F6000\nG1 X10000 E1"), 100)
+        self.assertEqual(self.secondes("G1 X0 F6000\nG1 X10000 E1", "10"), 110)
+        # jamais à pleine vitesse: 2 * sqrt(1000 / 10)
+        self.assertEqual(self.secondes("G1 X0 F60000\nG1 X1000 E1", "10"), 20)
+
+    def test_ligne_droite_en_morceaux(self):
+        # découper une ligne droite ne doit pas ralentir; un aller-retour oui
+        morceaux = "G1 X0 F6000\nM204 S10\n" + "".join("G1 X%d E%d\n" % (x, x) for x in range(1, 1001))
+        self.assertEqual(self.secondes(morceaux), 20)
+        zigzag = "M204 S10\nG91\nG1 F6000\n" + "G1 X10 E1\nG1 X-10 E1\n" * 50
+        self.assertEqual(self.secondes(zigzag), 200)
+
+    def test_pause_et_pouces(self):
+        self.assertEqual(self.secondes("G1 X1 E1 F6000\nG4 P5000\nG4 S60"), 65)
+        r = self.analyse("G20\nG1 X0 Y0 Z0\nG1 X10 E1 F60")
+        self.assertIn("[ X ] 0.00 à 254.00 mm", r)
+        self.assertIn("de 25.40 à 25.40 mm/s", r)
+
+    def test_filament(self):
+        r = self.analyse("G92 E0\nG1 X0 Y0\nG1 X10 E1000\nG1 E995\nG0 X50\nG1 E1000\nG92 E0\nG1 X60 E500")
+        self.assertIn("filament : 1.50 m, 3.61 cm³", r)
+        self.assertIn("rétractions : 1", r)
+        self.assertIn("à vide : 0.04 m", r)
+
+    def test_couches(self):
+        # les sauts en Z à vide ne comptent pas
+        base = "G1 X0 Y0 Z0.2\n%sG1 X9 E1\nG0 Z1\nG0 X0\nG1 Z0.2\nG1 X9 E2\nG1 Z0.4\n%sG1 X0 E3\n"
+        for c in ("", ";LAYER_CHANGE\n", ";LAYER:0\n", "; layer 1, Z = 0.2\n"):
+            r = self.analyse(base % (c, c))
+            self.assertIn("couches : 2, hauteur moyenne 0.20 mm", r)
+        self.assertIn("couches : 2", self.analyse("; layer_height = 0.2\n" + base % ("", "")))
+
+    def test_sans_extrusion(self):
+        r = self.analyse("G0 X0 Y0 Z0\nG0 X500\nG1 X1000 F600")
+        self.assertIn("travail : 0.50 m", r)
+        self.assertNotIn("filament", r)
+        self.assertIn("aucun", self.analyse("G28\n"))
+
+    def test_arguments(self):
+        for args in (["0"], ["a"], ["1", "2"]):
+            self.assertIn("Erreur", lance("", "-a", "analyse", *args, sortie=False, code=1))
+
+
 class Divers(unittest.TestCase):
     def test_min_max(self):
         texte = "G28\nG1 Z0.2\nG1 X10 Y0\nG3 X10 Y0 I10\n"

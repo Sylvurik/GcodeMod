@@ -18,6 +18,7 @@
  */
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <iostream>
 #include <map>
@@ -31,6 +32,7 @@ using Eigen::MatrixXd;
 using Eigen::VectorXd;
 
 static double const PI(3.14159265358979323846);
+static double const TOLERANCE_COUCHE(0.04); // écart de hauteur (mm) qui fait changer de couche
 static double const TOLERANCE_ARC(0.01); // écart max (mm) entre un arc et ses segments
 
 // position corrigée = matrice * position + translation (+ compensation du jeu)
@@ -78,6 +80,25 @@ static int gcode(const Mot& mot)
 	return static_cast<int>(lround(mot.valeur * 10));
 }
 
+// commentaire de changement de couche: ;LAYER_CHANGE (PrusaSlicer), ;LAYER:3 (Cura),
+// ; CHANGE_LAYER (Bambu), ; layer 3 (Simplify3D)
+static bool commentairecouche(const string& texte)
+{
+	size_t i(texte.find(';'));
+	if ( i == string::npos || (i = texte.find_first_not_of("; \t", i)) == string::npos )
+	{
+		return false;
+	}
+	string mot(texte.substr(i, 13));
+	for ( size_t n(0) ; n < mot.size() ; n++ )
+	{
+		mot[n] = static_cast<char>(toupper(static_cast<unsigned char>(mot[n])));
+	}
+	return mot.compare(0, 12, "LAYER_CHANGE") == 0 || mot.compare(0, 12, "CHANGE_LAYER") == 0 ||
+	       (mot.size() > 6 && (mot.compare(0, 6, "LAYER:") == 0 || mot.compare(0, 6, "LAYER ") == 0) &&
+	        string("-0123456789").find(mot[6]) != string::npos);
+}
+
 // G-codes qui changent seulement l'état de la machine
 static bool gmodal(int code)
 {
@@ -111,7 +132,8 @@ private:
 	void averti(const string& message) { if ( sortie ) { avertissements.ajoute(message, numero); } }
 	void oublie(int i);
 	void changeunite(double nouvelle);
-	void note(const VectorXd& point);
+	void note(const VectorXd& depart, const VectorXd& point, const vector<bool>& connuAvant);
+	void pause(double secondes);
 	Valeurs avance(const VectorXd& cible, const vector<bool>& cite, const Ligne* origine);
 	void mouvement(const Ligne& l, int g);
 	void arc(const Ligne& l, const VectorXd& cible, const vector<bool>& cite);
@@ -140,12 +162,19 @@ private:
 	int modal;  // dernier mouvement: 0 à 3
 	double unite; // en mm; 25.4 pour les pouces
 	bool uniteConnue;
+
+	// pour l'analyse, en mm
+	Eigen::Vector3d decalageG92; // ajouté à la position pour retrouver la position physique
+	double vitesse;              // mm/s
+	double accelTravail, accelRapide;
+	int repere;
 };
 
 Gcodeobjet::Parcours::Parcours(Gcodeobjet& o, const Correction& c, vector<string>* s)
 	: objet(o), corr(1), sortie(s), numero(0), axes(o.axis), utiles(o.naxis),
 	  rel(false), relE(false), relEexplicite(false), centreAbsolu(false),
-	  plan(17), modal(1), unite(1.0), uniteConnue(false)
+	  plan(17), modal(1), unite(1.0), uniteConnue(false),
+	  decalageG92(0, 0, 0), vitesse(0), accelTravail(0), accelRapide(0), repere(0)
 {
 	string const possibles("XYZABCUVWE");
 	for ( size_t i(0) ; i < possibles.size() ; i++ )
@@ -175,6 +204,11 @@ void Gcodeobjet::Parcours::oublie(int i)
 {
 	p(i) = q(i) = 0;
 	connu[i] = cale[i] = false;
+	size_t const xyz(string("XYZ").find(axes[i]));
+	if ( xyz != string::npos )
+	{
+		decalageG92(xyz) = 0;
+	}
 }
 
 void Gcodeobjet::Parcours::changeunite(double nouvelle)
@@ -198,13 +232,53 @@ void Gcodeobjet::Parcours::changeunite(double nouvelle)
 	uniteConnue = true;
 }
 
-void Gcodeobjet::Parcours::note(const VectorXd& point)
+// un arrêt complet, même de durée nulle
+void Gcodeobjet::Parcours::pause(double secondes)
 {
 	if ( sortie )
 	{
 		return;
 	}
-	objet.position.push_back(point.head(utiles));
+	Segment s = Segment();
+	s.debut = s.fin = objet.segments.empty() ? Eigen::Vector3d(0, 0, 0) : objet.segments.back().fin;
+	s.pause = secondes;
+	s.repere = repere;
+	objet.segments.push_back(s);
+}
+
+void Gcodeobjet::Parcours::note(const VectorXd& depart, const VectorXd& point, const vector<bool>& connuAvant)
+{
+	if ( sortie )
+	{
+		return;
+	}
+	Segment s = Segment();
+	s.sur = true;
+	for ( int i(0) ; i < 3 ; i++ )
+	{
+		int const a(axes.find("XYZ"[i]));
+		s.debut(i) = depart(a) * unite + decalageG92(i);
+		s.fin(i) = point(a) * unite + decalageG92(i);
+		s.sur = s.sur && (connuAvant[a] || relatif(a) || point(a) == depart(a));
+	}
+	s.extrusion = (point(axeE) - depart(axeE)) * unite;
+	s.longueur = (s.fin - s.debut).norm();
+	if ( s.longueur == 0 )
+	{
+		VectorXd autres(point - depart); // axes A B C U V W
+		autres(axeE) = 0;
+		s.longueur = autres.norm() * unite;
+	}
+	if ( s.longueur == 0 )
+	{
+		s.longueur = fabs(s.extrusion);
+	}
+	s.vitesse = vitesse;
+	s.rapide = modal == 0;
+	s.acceleration = s.rapide || s.extrusion == 0 ? accelRapide : accelTravail;
+	s.repere = repere;
+	objet.segments.push_back(s);
+
 	for ( int i(0) ; i < utiles ; i++ )
 	{
 		if ( connu[i] )
@@ -301,8 +375,10 @@ void Gcodeobjet::Parcours::mouvement(const Ligne& l, int g)
 		ecrire(l.texte);
 		return;
 	}
+	VectorXd const depart(p);
+	vector<bool> const connuAvant(connu);
 	Valeurs const valeurs(avance(cible, cite, &l));
-	note(p);
+	note(depart, p, connuAvant);
 	ecrire(ecrireligne(l, axes, valeurs, false));
 }
 
@@ -370,6 +446,8 @@ void Gcodeobjet::Parcours::arc(const Ligne& l, const VectorXd& cible, const vect
 	vector<bool> citeArc(cite);
 	citeArc[a] = citeArc[b] = true;
 
+	vector<bool> const connuAvant(connu);
+	VectorXd precedent(depart);
 	Valeurs entier;
 	if ( !decoupe )
 	{
@@ -402,7 +480,8 @@ void Gcodeobjet::Parcours::arc(const Ligne& l, const VectorXd& cible, const vect
 				ecrire(texte);
 			}
 		}
-		note(point);
+		note(precedent, point, connuAvant);
+		precedent = point;
 	}
 	if ( !decoupe )
 	{
@@ -456,6 +535,11 @@ void Gcodeobjet::Parcours::origine(const Ligne& l)
 			}
 		}
 	}
+	for ( int i(0) ; i < 3 ; i++ )
+	{
+		int const a(axes.find("XYZ"[i]));
+		decalageG92(i) += (p(a) - nouveau(a)) * unite;
+	}
 	p = nouveau;
 
 	if ( tous )
@@ -482,6 +566,10 @@ void Gcodeobjet::Parcours::ligne(const string& texte)
 
 	numero++;
 	bouge.assign(axes.size(), false);
+	if ( !sortie && commentairecouche(texte) )
+	{
+		repere++;
+	}
 
 	for ( size_t m(0) ; m < l.mots.size() && !l.opaque ; m++ )
 	{
@@ -498,6 +586,18 @@ void Gcodeobjet::Parcours::ligne(const string& texte)
 		{
 			relE = mot.valeur == 83;
 			relEexplicite = true;
+		}
+		if ( mot.lettre == 'F' && premier != 'M' && premier != 'T' )
+		{
+			vitesse = mot.valeur * unite / 60;
+		}
+		if ( mot.lettre == 'M' && mot.valeur == 204 && premier == 'M' )
+		{
+			const Mot* s(l.cherche('S')); // ancien format: une seule accélération
+			const Mot* t(l.cherche('P') ? l.cherche('P') : s);
+			const Mot* r(l.cherche('T') ? l.cherche('T') : s);
+			accelTravail = t ? t->valeur * unite : accelTravail;
+			accelRapide = r ? r->valeur * unite : accelRapide;
 		}
 		if ( mot.lettre != 'G' || !mot.aValeur )
 		{
@@ -566,6 +666,16 @@ void Gcodeobjet::Parcours::ligne(const string& texte)
 				bouge[i] = autre < 920 && autre != 100;
 			}
 		}
+		if ( autre == 40 ) // P en millisecondes (secondes pour LinuxCNC), S en secondes
+		{
+			const Mot* ms(l.cherche('P'));
+			const Mot* s(l.cherche('S'));
+			pause(s ? s->valeur : ms ? ms->valeur / 1000 : 0);
+		}
+		else if ( tous )
+		{
+			pause(0);
+		}
 		ecrire(l.texte);
 	}
 	else if ( g28 ) // prise d'origine: la position des butées dépend de la machine
@@ -579,6 +689,7 @@ void Gcodeobjet::Parcours::ligne(const string& texte)
 				bouge[i] = true;
 			}
 		}
+		pause(0);
 		ecrire(l.texte);
 	}
 	else if ( g92 )
@@ -636,7 +747,7 @@ void Gcodeobjet::save(ostream& file) const
 
 void Gcodeobjet::analyse()
 {
-	position.clear();
+	segments.clear();
 	movedAxis.clear();
 	command.clear();
 	usedAxis.assign(naxis, false);
@@ -646,6 +757,40 @@ void Gcodeobjet::analyse()
 	for ( size_t i(0) ; i < lines.size() ; i++ )
 	{
 		parcours.ligne(lines[i]);
+	}
+	findLayers();
+}
+
+// Une couche commence au premier dépôt de matière après un commentaire de couche.
+// Sans commentaires, elle commence quand la hauteur du dépôt change.
+void Gcodeobjet::findLayers()
+{
+	extruder = false;
+	nlayer = 0;
+	bool const commentaires(!segments.empty() && segments.back().repere > 0);
+	double hauteur(0);
+	int repere(0);
+
+	for ( size_t i(0) ; i < segments.size() ; i++ )
+	{
+		extruder = extruder || (segments[i].extrusion > 0 && segments[i].debut != segments[i].fin);
+	}
+	for ( size_t i(0) ; i < segments.size() ; i++ )
+	{
+		Segment& s(segments[i]);
+		s.travail = s.debut != s.fin && (extruder ? s.extrusion > 0 : !s.rapide);
+		if ( s.travail )
+		{
+			bool const nouvelle(commentaires ? s.repere != repere && repere > 0
+			                                 : fabs(s.fin.z() - hauteur) > TOLERANCE_COUCHE);
+			if ( nlayer == 0 || nouvelle )
+			{
+				nlayer++;
+				hauteur = s.fin.z();
+			}
+			repere = s.repere;
+		}
+		s.couche = nlayer;
 	}
 }
 
@@ -858,9 +1003,19 @@ const vector<bool>& Gcodeobjet::moved(unsigned int line) const
 	return movedAxis[line];
 }
 
-vector<VectorXd>* Gcodeobjet::getTable()
+const vector<Segment>& Gcodeobjet::getSegments() const
 {
-	return &position;
+	return segments;
+}
+
+int Gcodeobjet::layers() const
+{
+	return nlayer;
+}
+
+bool Gcodeobjet::extrudes() const
+{
+	return extruder;
 }
 
 string Gcodeobjet::getLetters() const

@@ -26,6 +26,23 @@
 #include <ostream>
 #include <string>
 
+// un déplacement en ligne droite (un arc en donne plusieurs), toujours en mm et en secondes
+struct Segment
+{
+	Eigen::Vector3d debut; // X Y Z
+	Eigen::Vector3d fin;
+	double longueur;       // distance à laquelle s'applique la vitesse
+	double extrusion;      // filament poussé, négatif pour une rétraction
+	double vitesse;        // mm/s, 0 si le fichier ne la donne pas
+	double acceleration;   // mm/s², 0 si le fichier ne la donne pas
+	double pause;          // attente (G4)
+	bool rapide;           // G0
+	bool sur;              // faux si le point de départ est inconnu
+	bool travail;          // dépose de la matière (ou usine, si le fichier n'extrude pas)
+	int couche;            // à partir de 1, 0 avant la première couche
+	int repere;            // nombre de commentaires de couche rencontrés
+};
+
 class Gcodeobjet
 {
 public:
@@ -46,7 +63,9 @@ public:
 	 std::string getLine(unsigned int line) const;
 	 bool isCommand(unsigned int line) const;// faux pour les lignes vides et les commentaires
 	 const std::vector<bool>& moved(unsigned int line) const;// les axes qui bougent pendant la ligne
-	 std::vector<Eigen::VectorXd>* getTable();
+	 const std::vector<Segment>& getSegments() const;
+	 int layers() const;// nombre de couches
+	 bool extrudes() const;// faux si le fichier ne pousse pas de filament
 	 std::string getLetters() const;
 
 private:
@@ -56,9 +75,12 @@ private:
 	 void apply(const Correction& correction);
 	 void convert(bool versPouce);
 	 void analyse();
+	 void findLayers();
 
 	 std::vector<std::string> lines;
-	 std::vector<Eigen::VectorXd> position;// tableau avec toutes les coordonnées
+	 std::vector<Segment> segments;
+	 int nlayer;
+	 bool extruder;
 	 std::vector<std::vector<bool> > movedAxis;
 	 std::vector<bool> command;
 	 std::vector<bool> usedAxis;

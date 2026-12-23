@@ -22,7 +22,6 @@
 
 #include <irrlicht/irrlicht.h>
 #include <vector>
-#include <eigen3/Eigen/Dense>
 #include "gcodeobjet.h"
 
 namespace irr
@@ -32,7 +31,7 @@ namespace scene
 class CSceneGcodeNode : public irr::scene::ISceneNode
 {
 	 public :
-		 CSceneGcodeNode (irr::scene::ISceneNode* parent, irr::scene::ISceneManager* scene, irr::s32 id=0);
+		 CSceneGcodeNode (irr::scene::ISceneNode* parent, irr::scene::ISceneManager* scene, irr::s32 id=-1);
 
 		 virtual void OnRegisterSceneNode();
 		 virtual void render();
@@ -41,18 +40,34 @@ class CSceneGcodeNode : public irr::scene::ISceneNode
 		 virtual irr::u32 getMaterialCount() const;
 		 virtual irr::video::SMaterial& getMaterial(irr::u32 i);
 
-		 void getGcode(Gcodeobjet* model);
+		 void setGcode(const Gcodeobjet& model);
+		 void setComparaison(const Gcodeobjet& model);// deuxième fichier, affiché en gris clair
+
+		 // affichage //
+		 int couche;         // dernière couche affichée
+		 bool seule;         // n'affiche que cette couche
+		 bool vide;          // affiche les déplacements à vide
+		 bool comparaison;   // affiche le deuxième fichier
 
 	 private :
+		 // des lignes rangées par couche: fin[c] est le nombre de sommets jusqu'à la couche c
+		 struct Lignes
+		 {
+			 std::vector<irr::video::S3DVertex> sommets;
+			 std::vector<irr::u32> fin;
+		 };
+		 void ajoute(Lignes& lignes, const Gcodeobjet& model, bool travail, bool colore);
+		 void dessine(const Lignes& lignes);
+
 		 irr::core::aabbox3d<irr::f32> m_box;
 		 irr::video::SMaterial m_material;
-		 std::vector<irr::core::vector3df> posA;
-		 std::vector<irr::core::vector3df> posB;
-		 int p; // nombre de vecteur
-		 
+		 std::vector<irr::u32> m_indices;
+		 Lignes m_travail;
+		 Lignes m_vide;
+		 Lignes m_comparaison;
+		 bool m_boxVide;
 };
 }
 }
 
 #endif // _GCODEIRRLICHT_H_
-

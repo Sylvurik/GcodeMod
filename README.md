@@ -65,3 +65,32 @@ Les arcs (G2/G3) sont découpés en segments quand la correction les déforme (�
 Les lignes que le programme ne sait pas transformer sont laissées telles quelles, avec un avertissement.
 
 ![Screenshot](Screenshot_gcode_view.png)
+
+### Visualiser
+
+La couleur indique la hauteur, du violet (bas) au jaune (haut). Pour contrôler une correction, on peut
+superposer le fichier d'origine, en gris:
+
+```
+gcode -i cube_corrige.gcode -a view cube.gcode
+```
+
+| Touche | Effet |
+|---|---|
+| Haut / Bas, Page précédente / suivante, Début / Fin | choisir la dernière couche affichée |
+| S | n'afficher que cette couche |
+| V | afficher les déplacements à vide, en rouge |
+| C | afficher ou cacher le fichier comparé |
+| Souris: gauche / droit / molette | tourner / déplacer / zoomer |
+| R | recadrer |
+| Échap | quitter |
+
+### Analyser
+
+```
+gcode -i cube.gcode -a analyse
+```
+
+Affiche les dimensions, le nombre de couches, les distances, le filament et le temps estimé.
+Le temps dépend de l'accélération de la machine (M204 dans le fichier, sinon 1000 mm/s²);
+on peut la donner: `-a analyse 1500`. La chauffe et la prise d'origine ne sont pas comptées.

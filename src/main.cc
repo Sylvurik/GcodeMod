@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 #include <eigen3/Eigen/Dense>
+#include "analyse.h"
 #include "mcode.h"
 #include "header.h"
 #include "filereader.h"
@@ -191,7 +192,7 @@ int main(int argc, char* argv[])
 {
 	optreader(argc, argv);
 
-	bool const lecture(action == "min" || action == "max" || action == "view");
+	bool const lecture(action == "min" || action == "max" || action == "view" || action == "analyse");
 	bool const ecriture(action == "mcode" || action == "skew" || action == "changebase" || action == "translation" ||
 	                    action == "inchtomm" || action == "mmtoinch" || action == "clearance");
 	if ( !lecture && !ecriture )
@@ -206,6 +207,7 @@ int main(int argc, char* argv[])
 	// vérifie les arguments avant de toucher aux fichiers
 	VectorXd vecteur;
 	MatrixXd matrice;
+	double acceleration(0);
 	if ( action == "changebase" )
 	{
 		matrice = lirebase();
@@ -217,6 +219,18 @@ int main(int argc, char* argv[])
 	else if ( action == "translation" || action == "clearance" )
 	{
 		vecteur = lirevecteur();
+	}
+	else if ( action == "analyse" && argExtra.size() == 1 )
+	{
+		acceleration = stringtodouble(argExtra[0]);
+		if ( acceleration <= 0 )
+		{
+			erreur("l'accélération doit être positive");
+		}
+	}
+	else if ( action == "view" && argExtra.size() == 1 )
+	{
+		// fichier à comparer, lu plus loin
 	}
 	else if ( !argExtra.empty() )
 	{
@@ -253,12 +267,28 @@ int main(int argc, char* argv[])
 		}
 		return 0;
 	}
+	if ( action == "analyse" )
+	{
+		cout << "[ a ] analyse" << endl;
+		analyse(model, acceleration);
+		return 0;
+	}
 	if ( action == "view" )
 	{
 #ifdef SANS_VUE
 		erreur("programme compilé sans la visualisation");
 #else
-		return render(&model);
+		if ( argExtra.empty() )
+		{
+			return render(&model, NULL);
+		}
+		ifstream autreDoc(argExtra[0].c_str());
+		if ( !autreDoc )
+		{
+			erreur("impossible de lire le fichier à comparer '" + argExtra[0] + "'");
+		}
+		Gcodeobjet const autre(autreDoc, ndim);
+		return render(&model, &autre);
 #endif
 	}
 

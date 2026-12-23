@@ -161,7 +161,11 @@ void help()
 	cout << endl;
 	cout << "		[ min ] / [ max ] : affiche les coordonnées minimum / maximum" << endl;
 	cout << endl;
+	cout << "		[ analyse ] : dimensions, couches, filament et temps estimé" << endl;
+	cout << "		ex: -a analyse 1500       accélération de la machine en mm/s² (facultatif)" << endl;
+	cout << endl;
 	cout << "		[ view ] : visualiser un fichier .gcode" << endl;
+	cout << "		ex: -i corrige.gcode -a view origine.gcode   compare deux fichiers" << endl;
 	cout << endl;
 	cout << "Exemples:" << endl;
 	cout << "gcode -i <path1> -o <path2> -a mcode" << endl;

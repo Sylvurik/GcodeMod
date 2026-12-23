@@ -11,7 +11,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(Eigen3 REQUIRED NO_MODULE)
 
-add_executable(gcode src/main.cc src/mcode.cxx src/filereader.cxx src/header.cxx src/gcodeobjet.cc)
+add_executable(gcode src/main.cc src/mcode.cxx src/filereader.cxx src/header.cxx src/gcodeobjet.cc src/analyse.cxx)
 target_compile_options(gcode PRIVATE -Wall)
 target_link_libraries(gcode PRIVATE Eigen3::Eigen)
 # le code inclut <eigen3/Eigen/Dense>

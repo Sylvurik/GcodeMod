@@ -18,105 +18,99 @@
  */
 
 #include <irrlicht/irrlicht.h>
+#include <cmath>
 #include "trackball.h"
 
 using namespace irr;
 using namespace core;
 using namespace scene;
-using namespace video;
-using namespace io;
 using namespace gui;
 
+#define MAXANGLE 1.55f
+
 CSceneNodeAnimatorCameraTrackball::CSceneNodeAnimatorCameraTrackball(
-	IVideoDriver *driver,
 	ICursorControl *cursorControl,
+	const vector3df& target,
 	f32 radius,
-	f32 moveSpeed,
 	f32 rotateSpeed)
-	: m_driver(driver),
-	m_cursorControl(cursorControl),
-	m_radius(radius),
-	m_moveSpeed(moveSpeed),
+	: m_cursorControl(cursorControl),
+	m_startTarget(target),
+	m_startRadius(radius),
 	m_rotateSpeed(rotateSpeed),
-	m_isPressed(false),
-	m_wheel(false)
+	m_rotating(false),
+	m_panning(false)
 {
-    m_rotation = irr::core::vector3df(1.0f,1.0f,0.0f);
-    m_cursorPos = m_cursorControl->getRelativePosition();
-    m_cursorMove = irr::core::position2d<irr::f32>(0,0);
+	m_cursorPos = m_cursorControl->getRelativePosition();
+	recadre();
 }
 
-#define MAXANGLE 1.3
+void CSceneNodeAnimatorCameraTrackball::recadre()
+{
+	m_target = m_startTarget;
+	m_radius = m_startRadius;
+	m_pan = vector2df(0, 0);
+	m_yaw = -2.0f; // vue de devant, légèrement de côté
+	m_pitch = 0.6f;
+}
+
 bool CSceneNodeAnimatorCameraTrackball::OnEvent(const SEvent& event)
 {
-    if(event.EventType == EET_MOUSE_INPUT_EVENT) {
-        if (event.MouseInput.Event == irr::EMIE_LMOUSE_PRESSED_DOWN) {
-            m_isPressed = true;
-	    return true;
+	if (event.EventType != EET_MOUSE_INPUT_EVENT)
+	{
+		return false;
 	}
-	else if (event.MouseInput.Event == irr::EMIE_LMOUSE_LEFT_UP) {
-            m_isPressed = false;
-            return true;
+	switch (event.MouseInput.Event)
+	{
+		case EMIE_LMOUSE_PRESSED_DOWN: m_rotating = true; break;
+		case EMIE_LMOUSE_LEFT_UP: m_rotating = false; break;
+		case EMIE_RMOUSE_PRESSED_DOWN: m_panning = true; break;
+		case EMIE_RMOUSE_LEFT_UP: m_panning = false; break;
+		case EMIE_MOUSE_WHEEL:
+			// un cran change la distance de 10 %: le zoom reste précis de près
+			m_radius = clamp(m_radius * powf(0.9f, event.MouseInput.Wheel), m_startRadius / 100, m_startRadius * 10);
+			break;
+		case EMIE_MOUSE_MOVED:
+		{
+			position2df const cursor(m_cursorControl->getRelativePosition());
+			vector2df const move(cursor - m_cursorPos);
+			m_cursorPos = cursor;
+			if (m_rotating)
+			{
+				m_yaw -= move.X * m_rotateSpeed;
+				m_pitch = clamp(m_pitch + move.Y * m_rotateSpeed, -MAXANGLE, MAXANGLE);
+			}
+			else if (m_panning)
+			{
+				m_pan += move;
+			}
+			break;
+		}
+		default: return false;
 	}
-	// change the radius/distance according to wheel moves
-	else if (event.MouseInput.Event == irr::EMIE_MOUSE_WHEEL) {
-            if ( event.MouseInput.Wheel > 0 && m_radius - 1.0f * m_moveSpeed > 0) { m_radius -= 1.0f * m_moveSpeed; }
-            else { m_radius += 1.0f * m_moveSpeed; }
-            m_wheel = true;
-            return true;
-	}
-	else if (event.MouseInput.Event == EMIE_MOUSE_MOVED) {
-            // if the mouse moves without the left button is pressed,
-            // we just update the position. Camera doesn't move
-            if (m_isPressed == false) {
-                m_cursorPos = m_cursorControl->getRelativePosition();
-                return true;
-            }
-            // if the left button is pressed, then we get the change and
-            // set the rotation vector. And update the position
-            else if (m_isPressed == true) {
-                m_cursorMove = m_cursorControl->getRelativePosition() - m_cursorPos;
-                m_rotation.X += m_cursorMove.X * m_rotateSpeed;
-                m_rotation.Y += m_cursorMove.Y * m_rotateSpeed;
-                // check the Y change to prevent vertical looping
-                if (m_rotation.Y >= MAXANGLE) { m_rotation.Y = MAXANGLE; }
-                else if (m_rotation.Y <= -MAXANGLE) { m_rotation.Y = -MAXANGLE; }
-                m_cursorPos = m_cursorControl->getRelativePosition();
-                return true;
-            }
-	}
-    }
-    return false;   // event not proceeded
+	return true;
 }
 
-void CSceneNodeAnimatorCameraTrackball::animateNode(ISceneNode* node, u32 timeMs)
+void CSceneNodeAnimatorCameraTrackball::animateNode(ISceneNode* node, u32)
 {
-    // check the node is a camera
-    if (!node || node->getType() != ESNT_CAMERA) { return; }
-    ICameraSceneNode* camera = static_cast<ICameraSceneNode*>(node);
-    irr::scene::ISceneManager * sceneManager = camera->getSceneManager();
-    // check the camera is operational
-    if(!camera->isInputReceiverEnabled()) { return; }
-    if(sceneManager && sceneManager->getActiveCamera() != camera) { return; }
+	if (!node || node->getType() != ESNT_CAMERA) { return; }
+	ICameraSceneNode* camera = static_cast<ICameraSceneNode*>(node);
 
-    // if there is change to apply
-    if (m_isPressed || m_wheel)
-    {
-        f32 posZ = m_radius * cos(m_rotation.Y) + camera->getTarget().Z;
-        f32 posY = m_radius * sin(m_rotation.Y) + camera->getTarget().Y;
+	vector3df const direction(cosf(m_pitch) * cosf(m_yaw), sinf(m_pitch), cosf(m_pitch) * sinf(m_yaw));
 
-        vector3df camPos(vector3df(camera->getTarget().X, posY, posZ));
-        camPos.rotateXZBy(-m_rotation.X*40, camera->getTarget());
-
-        camera->setPosition(camPos);
-        m_wheel = false;
-    }
+	if (m_pan.X != 0 || m_pan.Y != 0)
+	{
+		// le point sous la souris suit la souris
+		vector3df const right(vector3df(0, 1, 0).crossProduct(-direction).normalize());
+		vector3df const up((-direction).crossProduct(right).normalize());
+		f32 const height(2 * m_radius * tanf(camera->getFOV() / 2));
+		m_target += up * (m_pan.Y * height) - right * (m_pan.X * height * camera->getAspectRatio());
+		m_pan = vector2df(0, 0);
+	}
+	camera->setTarget(m_target);
+	camera->setPosition(m_target + direction * m_radius);
 }
 
-ISceneNodeAnimator* CSceneNodeAnimatorCameraTrackball::createClone(ISceneNode* node,ISceneManager* newManager)
+ISceneNodeAnimator* CSceneNodeAnimatorCameraTrackball::createClone(ISceneNode*, ISceneManager*)
 {
-return 0;
+	return 0;
 }
-
-
-

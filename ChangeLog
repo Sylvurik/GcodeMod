@@ -31,6 +31,8 @@ en développement:
 - le gcode est lu mot par mot en suivant l'état de la machine (G90/G91, G92, G28, G20/G21, M82/M83)
 - changebase corrige aussi les axes absents de la ligne et découpe les arcs G2/G3
 - nouvelle action <-a skew>: corrige des axes non perpendiculaires d'après un angle ou les diagonales d'un carré
+- nouvelle action <-a analyse>: dimensions, couches, distances, filament et temps estimé
+- view: couleurs selon la hauteur, choix des couches, déplacements à vide, comparaison de deux fichiers
 - translation et clearance fonctionnent de nouveau, les valeurs négatives sont acceptées
 - clearance ne fait plus osciller un axe immobile
 - mcode écrit de nouveau le gcode d'origine

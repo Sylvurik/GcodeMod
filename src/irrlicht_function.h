@@ -3,6 +3,7 @@
 
 #include "gcodeobjet.h"
 
-int render(Gcodeobjet* model);
+// comparaison peut être NULL
+int render(const Gcodeobjet* model, const Gcodeobjet* comparaison);
 
 #endif

@@ -28,34 +28,32 @@ class CSceneNodeAnimatorCameraTrackball : public irr::scene::ISceneNodeAnimator
 
 public :
 
-    CSceneNodeAnimatorCameraTrackball(irr::video::IVideoDriver *driver,
-                                      irr::gui::ICursorControl *cursorControl,
+    CSceneNodeAnimatorCameraTrackball(irr::gui::ICursorControl *cursorControl,
+                                      const irr::core::vector3df& target,
                                       irr::f32 radius,
-                                      irr::f32 moveSpeed,
                                       irr::f32 rotateSpeed);
 
 	virtual void animateNode(irr::scene::ISceneNode* node, irr::u32 timeMs);
 	virtual bool OnEvent(const irr::SEvent& event);
 	virtual irr::scene::ISceneNodeAnimator* createClone(irr::scene::ISceneNode* node, irr::scene::ISceneManager* newManager = 0);
-	 
-	virtual irr::f32 getMoveSpeed() const { return m_moveSpeed; }
-	virtual irr::f32 getRotateSpeed() const { return m_rotateSpeed; }
 	virtual bool isEventReceiverEnabled() const { return true; }
 
+	void recadre();                                 // revient à la vue de départ
 
 private :
 
-	irr::video::IVideoDriver *m_driver;             // pointer to video driver
 	irr::gui::ICursorControl *m_cursorControl;      // allow operations on cursor
+	irr::core::vector3df m_startTarget;
+	irr::f32 m_startRadius;
+	irr::core::vector3df m_target;
 	irr::f32 m_radius;                              // distance from target
-	irr::f32 m_moveSpeed;                           // movements's speed to the target
 	irr::f32 m_rotateSpeed;                         // speed of fake world rotation
-	bool m_isPressed;                               // is the left mouse button clicked
-	bool m_wheel;                                   // did the wheel moved
-	irr::core::position2d<irr::f32> m_cursorMove;   // contain changes on cursor position
+	bool m_rotating;                                // left mouse button
+	bool m_panning;                                 // right mouse button
 	irr::core::position2d<irr::f32> m_cursorPos;    // contain the cursor position
-	irr::core::vector3df m_rotation;                // contain changes on camera position
+	irr::core::vector2df m_pan;                     // déplacement demandé, en fraction de l'écran
+	irr::f32 m_yaw;
+	irr::f32 m_pitch;
 };
 
 #endif // _TRACKBALL_H_
-
